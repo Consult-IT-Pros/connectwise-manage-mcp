@@ -1,0 +1,71 @@
+# Consult IT's standard checks — template version 1, installed by Core.
+#
+# Core compares this file against what it installed whenever somebody asks for
+# a drift read, and it never overwrites it: an edit made here is reported and
+# named, not reverted. If you change this file, expect Core to say so.
+name: Checks
+
+on:
+  pull_request:
+    branches: [dev]
+  schedule:
+    # The full tier reads dev once a day, out of hours.
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: checks-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  # THE FAST TIER, AND IT IS WHAT A PULL REQUEST WAITS ON: install, typecheck,
+  # unit tests. Minutes rather than tens of minutes, because a gate nobody waits
+  # for is a gate people merge around.
+  pr-checks:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests
+        run: npx vitest run
+
+  # THE FULL TIER, END-TO-END SUITE INCLUDED. Nightly on dev, on a manual
+  # dispatch, and on a pull request ONLY when somebody puts the ci:run-e2e label on
+  # it — which is the whole point of the label: the slow tier is opt-in per pull
+  # request and automatic once a day.
+  full-checks:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:run-e2e')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests
+        run: npx vitest run
+      - name: End-to-end tests
+        run: npm run test:e2e
+
+  # THE SMOKE CALL, AFTER THE FULL TIER PASSES — one request against the
+  # environment this branch deploys to. The job is RESERVED: it is here whether
+  # or not a smoke command is configured in Core, so switching smoke on later
+  # does not need this file edited.
+  smoke:
+    needs: [full-checks]
+    if: ${{ !cancelled() && needs.full-checks.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Smoke
+        run: echo 'Smoke step reserved: no smoke command is configured in Core yet, so nothing was called.'
