@@ -41,14 +41,25 @@ Three notes about running the checks, all facts about the repo rather than about
   `.github/workflows/consult-it-checks.yml` runs for a pull request.
 - That same workflow's full (nightly / `ci:run-e2e`) tier runs `npm run test:e2e`, and
   `package.json` **has no `test:e2e` script**.
-- **The checks workflow does not currently start at all.** GitHub reports its runs as
-  "This run likely failed because of a workflow file issue", and lists the workflow by file path
-  rather than by its `name:` — which means the file is not being parsed. The same thing happened
-  on the sibling package's branch (`wp/WP-1321`). So **no PR gate is running on this repository
-  today**, and "build, typecheck, lint and tests all pass" in the build brief's *Done when* has to
-  be demonstrated locally until that file is fixed. Pre-existing, outside this package's scope,
-  and the file's own header says Core installed it and reports edits to it rather than reverting
-  them — so it needs fixing deliberately, by whoever owns that template.
+- **The checks workflow does not currently start at all, and the cause is a one-line YAML error.**
+  GitHub reports its runs as "This run likely failed because of a workflow file issue" and lists
+  the workflow by file path rather than by its `name:`, which means the file is never parsed. The
+  same thing happens on the sibling package's branch (`wp/WP-1321`), so it is not branch-specific.
+  Parsing `.github/workflows/consult-it-checks.yml` locally gives
+  `bad indentation of a mapping entry (71:39)`: line 71 is the reserved smoke step,
+
+  ```yaml
+  run: echo 'Smoke step reserved: no smoke command is configured in Core yet, so nothing was called.'
+  ```
+
+  and because the value is a *plain* (unquoted) scalar, YAML reads `echo 'Smoke step reserved` as
+  a mapping key at the `: ` that follows it. The fix is to quote the whole command — e.g.
+  `run: "echo 'Smoke step reserved: …'"` — or to use a block scalar (`run: |`). So **no PR gate is
+  running on this repository today**, and "build, typecheck, lint and tests all pass" in the build
+  brief's *Done when* has to be demonstrated locally until it is fixed. Not fixed here: that file
+  is Core's installed template, its own header says an edit to it is reported and named rather than
+  reverted, and this package's scope is a proposal document. It needs fixing deliberately, by
+  whoever owns the template, before the workflow-tool epics land code.
 
 ---
 
