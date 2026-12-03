@@ -12,11 +12,12 @@ This document is the deliverable of the exploration step. It does two things:
    copy — plus an explicit list of the places where the build brief does **not** fit an existing
    pattern and therefore needs a decision rather than a guess.
 
-Endpoint paths and payload shapes are **out of scope here**. They are the sibling package's work
-(WBS 1.4, "verify the workflow endpoints against developer.connectwise.com"). Where this document
-has to name an endpoint it writes it as `per 1.4` and does not assert it. At the time of writing,
-1.4's findings have not landed on `dev`, so every endpoint in the tables below is the build brief's
-expectation, not a verified fact.
+**Endpoints and payload shapes are not verified here.** That is the sibling package's work
+(WBS 1.4 / WP-1321), whose deliverable is `docs/connectwise-workflow-api-verification.md` — on
+branch `wp/WP-1321`, pull request #2, **open and not yet merged into `dev`** at the time of
+writing. Every endpoint, field name and required-field claim below is **taken from that document**
+and cited as "1.4 §n"; none of it was re-derived here, and nothing here is intended to contradict
+it. If 1.4 changes in review, this document follows it rather than the other way round.
 
 ---
 
@@ -33,15 +34,21 @@ template). Verified in-container before reading anything:
 | `npx vitest run` | 27 files, 546 tests, all pass |
 | `npm run build` (`tsc`) | pass |
 
-Two notes about running the checks, both facts about the repo rather than about this change:
+Three notes about running the checks, all facts about the repo rather than about this change:
 
 - `vitest.config.ts` defines **no `projects`**, so there is no `--project pure` / `--project e2e`
-  split here. `npx vitest run` is the whole unit suite, and it is what `.github/workflows/consult-it-checks.yml`
-  runs for a pull request.
+  split here. `npx vitest run` is the whole unit suite, and it is what
+  `.github/workflows/consult-it-checks.yml` runs for a pull request.
 - That same workflow's full (nightly / `ci:run-e2e`) tier runs `npm run test:e2e`, and
-  `package.json` **has no `test:e2e` script**. The nightly full tier will fail on that step until
-  either the script is added or the workflow is changed. Pre-existing, outside this package's
-  scope, flagged here because it is the gate the workflow tools will eventually be judged by.
+  `package.json` **has no `test:e2e` script**.
+- **The checks workflow does not currently start at all.** GitHub reports its runs as
+  "This run likely failed because of a workflow file issue", and lists the workflow by file path
+  rather than by its `name:` — which means the file is not being parsed. The same thing happened
+  on the sibling package's branch (`wp/WP-1321`). So **no PR gate is running on this repository
+  today**, and "build, typecheck, lint and tests all pass" in the build brief's *Done when* has to
+  be demonstrated locally until that file is fixed. Pre-existing, outside this package's scope,
+  and the file's own header says Core installed it and reports edits to it rather than reverting
+  them — so it needs fixing deliberately, by whoever owns that template.
 
 ---
 
@@ -51,7 +58,7 @@ Two notes about running the checks, both facts about the repo rather than about 
 
 | File | What it demonstrates |
 | --- | --- |
-| `src/tools/catalog.ts` | The plainest complete domain: search / get / create / patch plus three lookup tools, all in one `registerCatalogTools`. |
+| `src/tools/catalog.ts` | The plainest complete domain: search / get / create / patch plus three lookup tools, all in one `registerCatalogTools`. Also the `extraFields` passthrough for a wide create. |
 | `src/tools/agreements.ts` | A domain with a sub-resource (agreement additions), a `dryRun` patch tool, and a second module registered from inside it. |
 | `src/tools/invoices.ts` | The safety-first write tool: JSON Patch path allow-list, pre-flight validation, local `dryRun` preview, single retry, sanitised error result. |
 | `src/tools/time-entries.ts` | The only existing `delete` tool (`cw_delete_time_entry`), and the "destructive because it may touch other records" annotation reasoning. |
@@ -87,14 +94,14 @@ Conventions visible in every domain:
 - Every handler returns `{ content: [{ type: "text", text: JSON.stringify(result, null, 2) }] }`.
   A handled failure returns the same shape with `isError: true` (`src/tools/invoices.ts:221-224`).
 - Creates build the body field by field, only assigning when the caller supplied a value, and
-  wrap references as `{ id }` (`src/tools/catalog.ts:95-108`). Reference lookups never get
-  invented ids — the tool description tells the caller to resolve a name to an id first and
-  "never invent or guess an id; if the name does not match, stop and ask"
-  (`src/tools/invoices.ts:229`).
-- Updates are JSON Patch arrays `POST`ed via `client.patch(path, operations)`. Two levels of
-  rigour exist: pass-through (`src/tools/catalog.ts:131-134`,
-  `src/tools/time-entries.ts:580-584`) and allow-listed + validated + normalised
-  (`src/tools/invoices.ts:120-160`).
+  wrap references as `{ id }` (`src/tools/catalog.ts:95-108`). A wide entity surfaces the common
+  fields and takes the rest through an `extraFields: z.record(...)` passthrough merged into the
+  body (`src/tools/catalog.ts:73-78,108`). Reference lookups never get invented ids — the tool
+  description tells the caller to resolve a name to an id first and "never invent or guess an id;
+  if the name does not match, stop and ask" (`src/tools/invoices.ts:229`).
+- Updates are JSON Patch arrays sent via `client.patch(path, operations)`. Two levels of rigour
+  exist: pass-through (`src/tools/catalog.ts:131-134`, `src/tools/time-entries.ts:580-584`) and
+  allow-listed + validated + normalised (`src/tools/invoices.ts:120-160`).
 - Descriptions are long and operational: they name the Manage endpoint, list allowed paths, state
   the retry behaviour, state the security role needed, and say what to do before calling
   (`src/tools/invoices.ts:226-233`, `src/tools/procurement.ts:625`).
@@ -185,7 +192,8 @@ src/
     workflow-actions.ts   NEW  registerWorkflowActionTools(server, client)  (not in mcp-server.ts)
     workflow-patch.ts     NEW  no server.tool calls: shared JSON Patch allow-lists,
                                validateWorkflowOperations / applyWorkflowPatchLocally,
-                               the dryRun payload builders and the confirm guard
+                               the dryRun payload builders, the confirm guard and the
+                               shared email warning string
   cw-security.ts          EDIT one rule for /system/workflows (see 4.2)
   mcp-server.ts           EDIT one import + one registerWorkflowTools(server, client) line
   __tests__/
@@ -199,58 +207,69 @@ README.md                 EDIT ### Workflows section, tool count, security-role 
 CHANGELOG.md              EDIT ## [Unreleased] → ### Added
 ```
 
-Why four modules and not one: the brief's list is 17–19 tools. In one file that is roughly
-800–900 lines, larger than any existing tools module (`procurement.ts` is 656 lines, the current
-maximum). The split is by sub-resource, which matches how the endpoints nest and keeps each file
-comparable in size to the existing ones. `workflow-patch.ts` is a helper module with no
-`server.tool` calls, which the repo already does (`src/tools/note-payload.ts`,
+Why four modules and not one: the brief's list is 17 tools, and `WorkflowAction` alone has 47
+fields with eighteen conditional-requirement rules (1.4 §4). In one file that is well over 900
+lines, larger than any existing tools module (`procurement.ts` is 656 lines, the current maximum).
+The split is by sub-resource, which matches how the endpoints nest, and keeps each file comparable
+in size to the existing ones. `workflow-patch.ts` is a helper module with no `server.tool` calls,
+which the repo already does (`src/tools/note-payload.ts`,
 `src/tools/custom-field-conditions.ts`, `src/tools/contact-search.ts`).
 
 Helpers reused rather than reimplemented: `withSingleRetry` / `isRetryableStatus` imported from
-`./invoices.js`, and `fetchAllPages` from `./procurement.js` if `includeEvents` needs to walk
-pages. Cross-module helper imports are already the norm (`src/tools/project-procurement.ts:4`).
-If Brian would rather not have a workflows module importing from `invoices.ts`, the alternative is
-to move `withSingleRetry`/`isRetryableStatus` into a new `src/tools/retry.ts` and re-export from
+`./invoices.js`, and `fetchAllPages` from `./procurement.js` for the `includeEvents` walk (1.4 §7
+notes that include costs `1 + 1 + n` calls, as there is no `?expand=`). Cross-module helper
+imports are already the norm (`src/tools/project-procurement.ts:4`). If Brian would rather not
+have a workflows module importing from `invoices.ts`, the alternative is to move
+`withSingleRetry`/`isRetryableStatus` into a new `src/tools/retry.ts` and re-export from
 `invoices.ts`; that touches a shipped module, so the default proposal is to import as-is.
 
 ---
 
 ## 3. Proposed tool list
 
-Exactly the tools the build brief names — nothing added, nothing dropped. Endpoints are the
-brief's expectation, to be confirmed by WBS 1.4.
+Exactly the tools the build brief names — nothing added, nothing dropped. Endpoints are 1.4's
+verified paths, written with 1.4's `{parentId}` / `{grandparentId}` template names (1.4 §7).
 
 ### Read tools — `readOnlyHint: true` (`READ_ONLY`)
 
-| Tool | File | Endpoint (per 1.4) | Notes |
+| Tool | File | Endpoint (1.4 §7) | Notes |
 | --- | --- | --- | --- |
-| `cw_search_workflows` | `workflows.ts` | `GET /system/workflows` | `conditions` / `orderBy` / `page` / `pageSize`, exactly as `cw_search_catalog_items`. `customFieldConditions` only if 1.4 confirms workflows support it — otherwise omitted. |
-| `cw_get_workflow` | `workflows.ts` | `GET /system/workflows/{id}` | Plus optional `includeEvents` (default **false**) which also fetches events and, when `includeActions` is set, their actions. Composition precedent: `cw_get_adjustment` returns header + all detail lines (`src/tools/procurement.ts:588-621`). |
-| `cw_list_workflow_events` | `workflow-events.ts` | `GET /system/workflows/{id}/events` | |
-| `cw_get_workflow_event` | `workflow-events.ts` | `GET /system/workflows/{id}/events/{eventId}` | |
-| `cw_list_workflow_actions` | `workflow-actions.ts` | `GET /system/workflows/{id}/events/{eventId}/actions` | |
-| `cw_list_workflow_table_types` | `workflows.ts` | lookup, path per 1.4 | Setup-table style lookup, like `cw_list_adjustment_types`. |
-| `cw_list_workflow_triggers` | `workflows.ts` | lookup, path per 1.4 | Likely needs a `tableTypeId`; confirm with 1.4. |
+| `cw_search_workflows` | `workflows.ts` | `GET /system/workflows` | `conditions` / `orderBy` / `page` / `pageSize` as `cw_search_catalog_items`. 1.4 §0 confirms `customfieldconditions` is a declared parameter, so `customFieldConditionsSchema` can be included; `childconditions` and `pageId` also exist but no existing tool in this repo surfaces them, so they stay out. 1.4 TODO-2: `fields=` is undeclared on this API, so unlike `cw_search_tickets` this tool should not offer it. |
+| `cw_get_workflow` | `workflows.ts` | `GET /system/workflows/{id}` | Plus optional `includeEvents` (default **false**) and `includeActions`, which cost `1 + 1 + n` calls (1.4 §7 — there is no server-side expand). Composition precedent: `cw_get_adjustment` returns header + all detail lines (`src/tools/procurement.ts:588-621`). |
+| `cw_list_workflow_events` | `workflow-events.ts` | `GET /system/workflows/{parentId}/events` | A flat `GET /system/workflows/events` also exists (1.4 §2); proposal is to keep `workflowId` required and not expose the flat read, for the same reason ids are never defaulted elsewhere. |
+| `cw_get_workflow_event` | `workflow-events.ts` | `GET /system/workflows/{parentId}/events/{id}` | |
+| `cw_list_workflow_actions` | `workflow-actions.ts` | `GET /system/workflows/{grandparentId}/events/{parentId}/actions` | |
+| `cw_list_workflow_table_types` | `workflows.ts` | `GET /system/workflows/tableTypes` | Setup-table style lookup, like `cw_list_adjustment_types`. |
+| `cw_list_workflow_triggers` | `workflows.ts` | `GET /system/workflows/{parentId}/triggers`, or global `GET /system/workflows/triggers` | 1.4 TODO-4 says prefer the per-workflow route: the `tableTypes/{id}/triggers` variant declares extra parameters as required path parameters in a way the spec looks wrong about. Proposal: optional `workflowId` — present uses the per-workflow route, absent uses the global catalogue. |
 
 ### Write tools
 
-| Tool | File | Endpoint (per 1.4) | Annotation | `dryRun` | `confirm` |
+| Tool | File | Endpoint (1.4 §7) | Annotation | `dryRun` | `confirm` |
 | --- | --- | --- | --- | --- | --- |
 | `cw_create_workflow` | `workflows.ts` | `POST /system/workflows` | `ADDITIVE_WRITE` | yes | no |
 | `cw_update_workflow` | `workflows.ts` | `PATCH /system/workflows/{id}` | `DESTRUCTIVE_WRITE` | yes | no |
-| `cw_delete_workflow` | `workflows.ts` | `DELETE /system/workflows/{id}` | `DESTRUCTIVE_WRITE` | yes | **yes** |
-| `cw_create_workflow_event` | `workflow-events.ts` | `POST …/events` | `ADDITIVE_WRITE` | yes | no |
-| `cw_update_workflow_event` | `workflow-events.ts` | `PATCH …/events/{eventId}` | `DESTRUCTIVE_WRITE` | yes | no |
-| `cw_delete_workflow_event` | `workflow-events.ts` | `DELETE …/events/{eventId}` | `DESTRUCTIVE_WRITE` | yes | **yes** |
-| `cw_create_workflow_action` | `workflow-actions.ts` | `POST …/actions` | `ADDITIVE_WRITE` | yes | no |
-| `cw_update_workflow_action` | `workflow-actions.ts` | `PATCH …/actions/{actionId}` | `DESTRUCTIVE_WRITE` | yes | no |
-| `cw_delete_workflow_action` | `workflow-actions.ts` | `DELETE …/actions/{actionId}` | `DESTRUCTIVE_WRITE` | yes | **yes** |
-| `cw_set_workflow_active` (optional) | `workflows.ts` | `PATCH /system/workflows/{id}` | `DESTRUCTIVE_WRITE` | yes | see 5.6 |
+| `cw_delete_workflow` | `workflows.ts` | `DELETE /system/workflows/{id}` → 204 | `DESTRUCTIVE_WRITE` | yes | **yes** |
+| `cw_create_workflow_event` | `workflow-events.ts` | `POST /system/workflows/{parentId}/events` | `ADDITIVE_WRITE` | yes | no |
+| `cw_update_workflow_event` | `workflow-events.ts` | `PATCH /system/workflows/{parentId}/events/{id}` | `DESTRUCTIVE_WRITE` | yes | no |
+| `cw_delete_workflow_event` | `workflow-events.ts` | `DELETE /system/workflows/{parentId}/events/{id}` → 204 | `DESTRUCTIVE_WRITE` | yes | **yes** |
+| `cw_create_workflow_action` | `workflow-actions.ts` | `POST /system/workflows/{grandparentId}/events/{parentId}/actions` | `ADDITIVE_WRITE` | yes | no |
+| `cw_update_workflow_action` | `workflow-actions.ts` | `PATCH …/actions/{id}` | `DESTRUCTIVE_WRITE` | yes | no |
+| `cw_delete_workflow_action` | `workflow-actions.ts` | `DELETE …/actions/{id}` → 204 | `DESTRUCTIVE_WRITE` | yes | **yes** |
+| `cw_set_workflow_active` (optional) | `workflows.ts` | `PATCH /system/workflows/{id}` `[{op:"replace",path:"/activateFlag",value:…}]` | `DESTRUCTIVE_WRITE` | yes | see 5.6 |
+
+Required body fields, from 1.4 §4, which the create schemas must mark required:
+`cw_create_workflow` → `name` (maxLength 100) **and `tableType`**; `cw_create_workflow_event` →
+`eventCondition` (and `name` is **readOnly**, so the tool must not accept it);
+`cw_create_workflow_action` → `notifyType`. `batchSchedule` is required whenever `activateFlag`
+is true, and per the spec batching "can not be turned on until after the workflow is created and
+it has at least one event" — so `cw_create_workflow` should refuse `activateFlag: true` outright
+rather than let Manage 400, and say so in its description.
 
 Totals if all are built: 7 read + 10 write (3 additive + 7 destructive) = 17 tools, taking the
 server from 89 to 106 listed tools (63 → 70 read, 26 → 36 write, 14 → 21 destructive,
 12 → 15 additive). Those are the numbers to put in `tool-annotations.test.ts` and the README. If
-the optional `cw_set_workflow_active` is dropped, 16 tools / 105 listed.
+the optional `cw_set_workflow_active` is dropped, 16 tools / 105 listed. The extra lookups in 5.5
+are **not** counted.
 
 ---
 
@@ -263,7 +282,7 @@ the fourth argument of every `server.tool` call, as `src/tools/catalog.ts:5,29,8
 Reads get `READ_ONLY`; pure creates get `ADDITIVE_WRITE`; patches and deletes get
 `DESTRUCTIVE_WRITE`. The precedent for "additive on paper but destructive in effect" is
 `cw_create_time_entry`, which is `DESTRUCTIVE_WRITE` with a comment explaining that it may PATCH
-ticket flags (`src/tools/time-entries.ts:558-561`) — see 5.3 for whether workflow creates fall
+ticket flags (`src/tools/time-entries.ts:557-561`) — see 5.3 for whether workflow creates fall
 into that category.
 
 Every new name must be added to the matching set in `src/__tests__/tool-annotations.test.ts` and
@@ -273,20 +292,30 @@ the three count assertions updated, or the suite fails.
 
 Nothing per-tool: `CwApiError` already appends `securityHint(path)` to any 403 or
 permission-worded 4xx (`src/api-client.ts:90`). What is needed is **one rule** in the `RULES`
-array of `src/cw-security.ts:49-90`, most-specific-first, of the form
+array of `src/cw-security.ts:49-90`, most-specific-first, anchored on `/system/workflows`.
 
-```ts
-{ pattern: /^\/system\/workflows\b/i, requirement: { module: "System", permission: "Workflow Rules" } },
-```
+**The permission wording is not settled.** The build brief says to document
+"System > Workflow Rules access", but 1.4 §5 / TODO-5 could neither confirm nor correct that: the
+vendor definition marks every workflow **read** as a setup-table resource
+(`security: [{BasicAuth: []}, {SetupTable: ["True"]}]`) while writes carry only `BasicAuth`, and
+the string "Workflow Rules" appears nowhere in it. 1.4's instruction is explicit — *do not write
+"System > Workflow Rules" into the README as fact until it is confirmed.* Two consequences:
 
-with the exact permission wording taken from the ConnectWise Security Roles screen (the brief says
-*System > Workflow Rules access*). If 1.4 finds the lookups live on a different path prefix
-(e.g. a separate `/system/workflowTableTypes`), that needs its own rule. There is currently **no
-`/system/*` rule at all**, and `src/__tests__/cw-security.test.ts:31` asserts
-`securityRequirementFor("/system/unknownThing")` is `undefined` — a pattern anchored on
+- The `SetupTable` marking on reads means the existing `TABLE_SETUP(table, note)` helper
+  (`src/cw-security.ts:39-43`) may be the right shape for the read paths rather than a plain
+  `{ module, permission }`. Deciding that needs TODO-5 answered.
+- Until then the honest options are to add no rule (so a 403 falls back to the generic
+  "check the API member's security role" hint, `src/cw-security.ts:116-118`) or to add one whose
+  `note` says the exact permission is unconfirmed. **Recommendation: add the rule with the
+  unconfirmed note**, so a 403 at least points at System, and tighten the wording when TODO-5 is
+  answered.
+
+There is currently **no `/system/*` rule at all**, and `src/__tests__/cw-security.test.ts:31`
+asserts `securityRequirementFor("/system/unknownThing")` is `undefined` — a pattern anchored on
 `\/system\/workflows` keeps that assertion true. Add a row to the `it.each` table in that test.
-
-The README security-role note follows the format of `README.md:233`.
+Note that `/system/workflowActions/…` (1.4 §3) is a *different* prefix and would need its own
+pattern if any tool ever calls it. The README security-role note follows the format of
+`README.md:233`.
 
 ### 4.3 dryRun — copied from `src/tools/invoices.ts:251-272` (and `src/tools/agreements.ts:180-195`)
 
@@ -302,9 +331,11 @@ and in the handler: GET the current record, apply the validated operations in me
 `applyInvoicePatchLocally` (`src/tools/invoices.ts:169-192`, one level of nesting via `a/b` paths)
 or the flat `applyPatchLocally` (`src/tools/agreements.ts:52-66`). The workflow version goes in
 `workflow-patch.ts` and should follow the invoices one (nested, `structuredClone`, input not
-mutated), because workflow records carry reference objects.
+mutated), because `Workflow` carries reference objects (`tableType`, `location`, `department`,
+`board` — 1.4 §4).
 
-For **create** and **delete** there is no existing precedent — see 5.1.
+For **create** and **delete** there is no existing precedent — see 5.1. ConnectWise also offers
+its own server-side preview endpoints, which is a separate decision — see 5.9.
 
 ### 4.4 JSON Patch — copied from `src/tools/invoices.ts`
 
@@ -313,19 +344,32 @@ because the brief's safety requirements are the same reasons invoices has it:
 
 - `z.discriminatedUnion("op", …)` with a `requiredValue` refine so `add`/`replace` cannot omit
   `value` (`src/tools/invoices.ts:66-89`; the long comment at `src/tools/agreements.ts:8-24`
-  explains why the flat object was not good enough).
-- A `WORKFLOW_ALLOWED_PATHS` allow-list per resource (workflow, event, action) with path
-  normalisation (strip one leading slash, resolve aliases), `/id` values forced to positive
-  integers, reference paths forced to `{ id }`, and non-removable paths rejected
-  (`src/tools/invoices.ts:120-160`).
+  explains why the flat object was not good enough). 1.4 §1 confirms Manage declares the body as
+  `PatchOperation[]` where `PatchOperation = { op, path, value }`, so this shape is right.
+- One allow-list per resource in `workflow-patch.ts`, with path normalisation (strip one leading
+  slash), `/id` values forced to positive integers, reference paths forced to `{ id }`, and
+  non-removable paths rejected (`src/tools/invoices.ts:120-160`). From 1.4 §4 the writable fields
+  are:
+  - **Workflow**: `name`, `tableType[/id]`, `location[/id]`, `department[/id]`, `board[/id]`,
+    `activateFlag`, `batchInterval`, `batchFrequencyUnit`, `batchSchedule`, `accessType`.
+    Read-only (and so rejected before Manage is called): `batchLastRan`, `connectWiseID`, `_info`.
+  - **WorkflowEvent**: `eventCondition`, `frequencyUnit`, `frequencyOfExecution`,
+    `maxNumberOfExecution`, `executionTime`. **`name` is readOnly** and must be rejected with a
+    message saying so, since it is the first field a caller will reach for.
+  - **WorkflowAction**: `notifyType` plus the conditional set in 1.4 §4. Given 47 fields, the
+    allow-list should be generated from a list constant rather than written out inline.
 - Validation throws before any Manage call, listing **every** offending operation in one message
-  so the caller fixes them in one pass, and the handler turns that into
-  `{ isError: true }` rather than letting it throw (`src/tools/invoices.ts:221-257`).
+  so the caller fixes them in one pass, and the handler turns that into `{ isError: true }` rather
+  than letting it throw (`src/tools/invoices.ts:221-257`).
 - The body sent to Manage always has the leading slash (`toManageInvoiceOperations`,
   `src/tools/invoices.ts:104-109`).
 
-The allow-listed paths themselves depend on 1.4's payload shapes, so this package does not
-enumerate them.
+For `cw_create_workflow_action`, the right existing pattern for a 47-field entity with eighteen
+conditional-requirement rules is **not** to enumerate every field: surface the common ones
+(`notifyType`, `notifyWho`, `notifyFrom`, `emailRecipient`, `emailFrom`, `subject`, `notes`,
+`boardStatus`, …) and take the rest through an `extraFields` passthrough, exactly as
+`cw_create_catalog_item` does (`src/tools/catalog.ts:73-78,108`), with the description naming the
+conditional requirements so a caller can satisfy them.
 
 ### 4.5 Errors and retries — copied from `src/api-client.ts` and `src/tools/invoices.ts`
 
@@ -334,7 +378,9 @@ each call in `withSingleRetry(() => …, backoffMs, retryable)` imported from `.
 the narrowed predicate for non-idempotent writes: 429 always, 5xx only when the request is safe to
 replay (`src/tools/invoices.ts:273-278`). A `POST` that creates a workflow is **not** safe to
 replay on a 5xx — propose 429-only for creates, and state that in the description, mirroring how
-`cw_update_invoice` states its own policy.
+`cw_update_invoice` states its own policy. (1.4 §0 notes Manage declares only `401` as a failure
+response for these operations, which is a documentation gap, not a promise: the existing
+pass-through handles any status.)
 
 ### 4.6 Test mocking — copied from `src/__tests__/invoices.test.ts`
 
@@ -347,8 +393,8 @@ assertions for: request path, method, body, JSON Patch handling, `dryRun` making
 refusing without any fetch (`expect(fetchMock).not.toHaveBeenCalled()`), and error passthrough
 (assert on the `returned 4xx (reference …)` message shape). Pure helpers in `workflow-patch.ts`
 are tested directly. Mocks only — per Brian, 2026-12-01, there is no ConnectWise sandbox, so the
-"tried manually against a sandbox" item in the build brief's *Done when* cannot be met and should
-be struck or deferred.
+"every new tool has been tried manually against a sandbox" item in the build brief's *Done when*
+cannot be met and should be struck or deferred.
 
 ---
 
@@ -367,17 +413,18 @@ there is nothing to GET-and-patch. Proposed extension, flagged as new:
   HTTP call at all.
 - delete: GET the target record and return `{ dryRun: true, saved: false, wouldDelete: <record> }`.
 
-This introduces a second `dryRun` result shape (`payload` / `wouldDelete` alongside `preview`).
-Alternative: force one key name for all three. Needs a ruling so the tests and README can be
-written once.
+This introduces a second and third `dryRun` result key (`payload`, `wouldDelete`) alongside
+`preview`. Alternative: force one key name for all three. Needs a ruling so the tests and README
+can be written once.
 
 ### 5.2 `confirm: true` does not exist anywhere in this repo
 
-There is no `confirm` parameter on any of the 89 current tools. The existing convention for an
-irreversible write is **description-only**: `cw_close_adjustment` says "It is not reversible…
-confirm with the user before calling this" (`src/tools/procurement.ts:625`) and backs it with
-server-side state guards (already-closed, no detail lines) rather than a flag;
-`cw_delete_time_entry` is a bare delete with a warning sentence
+There is no `confirm` parameter on any of the 89 current tools, and 1.4 §1 confirms Manage's
+`DELETE` takes no confirmation parameter server-side either — so the guard is purely a tool-layer
+invention. The existing convention for an irreversible write is **description-only**:
+`cw_close_adjustment` says "It is not reversible… confirm with the user before calling this"
+(`src/tools/procurement.ts:625`) and backs it with server-side state guards (already-closed, no
+detail lines) rather than a flag; `cw_delete_time_entry` is a bare delete with a warning sentence
 (`src/tools/time-entries.ts:586-599`). The brief requires `confirm: true` on the three delete
 tools, so this is a **new convention** being introduced by the workflow work. Proposal: a shared
 guard in `workflow-patch.ts` returning `{ isError: true }` with a fixed message when `confirm` is
@@ -385,47 +432,72 @@ not exactly `true`, and `confirm` left out of `inputSchema.required` so the fail
 clear message rather than a schema error. Worth deciding whether the same guard should later be
 retrofitted to `cw_delete_time_entry` for consistency — **not** in this epic's scope.
 
-### 5.3 "Created inactive by default" means writing a field the caller did not ask for
+### 5.3 "Created inactive by default" is only expressible for the workflow, not its events
 
-Every existing create builds its body only from values the caller supplied
-(`src/tools/catalog.ts:95-108`); none injects a safety default. The brief requires new workflows
-and events to be created inactive unless the caller explicitly sets them active, so the tool will
-send an `inactiveFlag` / `activeFlag` value of its own. Two things are needed: 1.4 must confirm the
-field's real name and polarity (ConnectWise is inconsistent — `closedFlag`, `cancelledFlag`,
-`inactiveFlag` all appear), and a ruling on whether such a create is still `ADDITIVE_WRITE`. The
+This is 1.4's TODO-1 and it needs a product decision, not more research:
+
+- `Workflow` has **`activateFlag`** (1.4 §4) — there is no `inactiveFlag` and no `active` field,
+  so "new workflows are created inactive unless the caller asks otherwise" is implementable by
+  omitting it or sending `false`, and `cw_set_workflow_active` patches `/activateFlag`.
+- `WorkflowEvent` and `WorkflowAction` have **no active or inactive flag at all**, so the brief's
+  "new workflows **and events** are created inactive by default" is **not expressible as written**.
+  1.4's question: should the requirement be met by refusing to create an event on an
+  already-active workflow, by creating the parent workflow inactive and making the caller flip it,
+  or is it dropped for events?
+
+Separately: every existing create builds its body only from values the caller supplied
+(`src/tools/catalog.ts:95-108`); none injects a safety default. Sending `activateFlag: false`
+unasked is therefore new, and it raises whether such a create is still `ADDITIVE_WRITE`. The
 precedent cuts the other way: `cw_create_time_entry` was made `DESTRUCTIVE_WRITE` precisely
 because it manipulates flags beyond the record being created
-(`src/tools/time-entries.ts:558-561`). The table in section 3 assumes `ADDITIVE_WRITE` (the create
+(`src/tools/time-entries.ts:557-561`). The table in section 3 assumes `ADDITIVE_WRITE` (the create
 touches only the record it is creating); say if you want it destructive.
 
 ### 5.4 `cw_list_workflow_actions` has no `cw_get_*` sibling
 
 The brief names `cw_get_workflow_event` but only `cw_list_workflow_actions` — no
-`cw_get_workflow_action`, even though the endpoint list includes
-`GET …/actions/{actionId}`. Deliberately **not** invented here. Say whether to add it.
+`cw_get_workflow_action`, even though 1.4 §1 verifies
+`GET /system/workflows/{grandparentId}/events/{parentId}/actions/{id}` exists. Deliberately
+**not** invented here. Say whether to add it.
 
-### 5.5 Three endpoint capabilities in the brief have no tool named for them
+### 5.5 Endpoints the brief asks about that have no tool named for them
 
-- `PUT /system/workflows/{id}` — no tool is proposed for it, and `CwManageClient` has **no `put`
-  helper** (`src/api-client.ts:264-285`); a PUT tool would need one added. The brief's tool list
-  only asks for PATCH, so the proposal is to skip PUT.
-- "A copy endpoint for workflows if one exists" — in the endpoint list, absent from the tool list.
-  Not proposed. If 1.4 confirms it exists and you want it, it needs a name
-  (`cw_copy_workflow`) and a ruling.
-- "trigger options and notify types if they exist" and "user-defined field options" — the brief
-  asks for them but does not name tools. Candidate names, needing your yes before they are built:
-  `cw_list_workflow_trigger_options`, `cw_list_workflow_notify_types`,
-  `cw_list_workflow_userdefined_field_options`. They are **not** counted in section 3's totals.
+1.4 settled which of these exist; what is missing is a tool name and your yes.
+
+- **`PUT`** on workflows, events and actions all exist (1.4 §1), but `CwManageClient` has **no
+  `put` helper** (`src/api-client.ts:264-285`), so a PUT tool would mean adding one. The brief's
+  tool list only asks for PATCH. **Proposal: skip PUT.**
+- **The copy endpoint exists** — `POST /system/workflows/{id}/copy` (and an event copy),
+  returning `200` with no declared body (1.4 §1). The brief's endpoint list asks about it; its
+  tool list does not name a tool. 1.4's TODO-3 is the blocker that matters here: it is unknown
+  whether a copy can be given a new name, and **what `activateFlag` the copy ends up with** — a
+  copy that inherits `true` creates a live rule in one call. **Proposal: do not build
+  `cw_copy_workflow` in this epic**; revisit once TODO-3 is answered.
+- **Trigger options and notify types exist** (1.4 §2). The brief asks for them but names no
+  tools. Candidate names, needing your yes: `cw_list_workflow_trigger_options`
+  (`GET /system/workflows/{grandparentId}/triggers/{parentId}/options`) and
+  `cw_list_workflow_notify_types` (`GET /system/workflows/{parentId}/notifyTypes`, or the global
+  route). Both are read-only lookups and would be trivial to add alongside the other two lookups
+  in `workflows.ts`. Not counted in section 3's totals.
+- **A user-defined-field options lookup does not exist** (1.4 §2): there is no
+  `…/userdefinedfieldoptions` route anywhere in the System API. UDF options come embedded in
+  `GET /system/userDefinedFields`. The brief's request for that lookup is therefore **void**, not
+  deferred — nothing to build.
 
 ### 5.6 `cw_set_workflow_active` overlaps `cw_update_workflow`
 
 It is a convenience wrapper over the same PATCH. The repo has a precedent
-(`cw_close_adjustment` is a wrapper over `PATCH closedFlag`, with read-then-guard logic
-and `DESTRUCTIVE_WRITE`), so the pattern fits — but note that this is the single most dangerous
-tool in the set, because activating a rule is what makes it start emailing customers and editing
-records. Proposal: build it last, require `confirm: true` when activating (not when deactivating),
-and have its description carry the email warning in the strongest terms. Flagged because the brief
-marks it optional and does not ask for a `confirm` on it.
+(`cw_close_adjustment` is a wrapper over `PATCH closedFlag`, with read-then-guard logic and
+`DESTRUCTIVE_WRITE`), so the pattern fits — but this is the single most dangerous tool in the set,
+because activating a rule is what makes it start emailing customers and editing records. 1.4 §4
+adds two hard constraints it must respect: `batchSchedule` is **required** when `activateFlag` is
+true, and batching cannot be turned on until the workflow exists and has at least one event. So
+the wrapper should read the workflow first, refuse with a clear message when `batchSchedule` is
+unset or the workflow has no events, and only then patch — exactly the read-then-guard shape of
+`cw_close_adjustment` (`src/tools/procurement.ts:623-655`). Proposal: build it last, require
+`confirm: true` when activating but not when deactivating, and carry the email warning in the
+strongest terms. Flagged because the brief marks it optional and does not ask for a `confirm`
+on it.
 
 ### 5.7 Description warnings are a per-tool obligation with no mechanism
 
@@ -434,10 +506,36 @@ mechanism in the repo — descriptions are plain strings. Proposal: a single exp
 `WORKFLOW_EMAIL_WARNING` constant in `workflow-patch.ts`, concatenated into every workflow tool's
 description, and one test asserting it appears in the description of every `cw_*workflow*` tool in
 `tools/list` (the description-matching assertion style already exists at
-`src/__tests__/invoices.test.ts:150-153`).
+`src/__tests__/invoices.test.ts:150-153`). 1.4 §2 found the vendor's own signal for this:
+`WorkflowNotifyType.externalFlag` — "If the current action effects external objects e.g.
+integrations or sending an email". `cw_list_workflow_notify_types`, if built, should surface it,
+and `cw_create_workflow_action`'s description should tell callers to check it for the
+`notifyType` they are about to use.
 
-### 5.8 Repo-level notes that will affect the later epics
+### 5.8 ConnectWise offers server-side previews — decide whether `dryRun` should use them
 
+Not in the build brief at all; 1.4 §3 found two endpoints that bear directly on its safety
+requirements:
+
+- `GET /system/workflows/{parentId}/events/{id}/test` — "Get workflow test results" for a
+  **saved** event, returning the records it would match. Read-only.
+- `POST /system/workflows/testDraft` — tests an **unsaved** draft workflow header plus one event,
+  returning matched results and a total count. 1.4 notes it persists nothing per its own
+  description.
+
+That is a genuine server-side answer to "what would this rule do", which a local preview cannot
+give. Against it: `testDraft` is a POST whose non-persistence is a documentation claim rather than
+something observable without a tenant, and the word "test" on a workflow endpoint is exactly the
+kind of thing that should not be called speculatively against production. **Proposal: keep
+`dryRun` purely local for v1 as described in 4.3, and treat these two endpoints as a separate,
+later tool** (`cw_test_workflow_event`) that Brian signs off on its own terms. Flagged so the
+decision is made rather than missed.
+
+### 5.9 Repo-level notes that will affect the later epics
+
+- **The Consult IT checks workflow does not start** (see section 0). Until that is fixed, no
+  pull request in this repository is actually gated, and the workflow tools' *Done when* has to be
+  evidenced from a local run. The same was true on the sibling package's branch.
 - `CONTRIBUTING.md:30` (upstream) says to open pull requests against `main`. Consult IT's
   convention for this repo is a branch off `dev` into `dev`, with `main` reached by promotion.
   Follow `dev`; `CONTRIBUTING.md` is upstream's and was not rewritten on the fork.
@@ -446,8 +544,11 @@ description, and one test asserting it appears in the description of every `cw_*
 - `.github/copilot-instructions.md` describes a different architecture (Jest, service classes,
   navigation tool) than this repo has. It will produce misleading review comments on the workflow
   PRs. Correcting it is outside this package.
-- `package.json` has no `test:e2e` script while the checks workflow's full tier calls it (see
-  section 0).
+- `package.json` has no `test:e2e` script while the checks workflow's full tier calls it.
+- The brief's own conventions section describes this repository as empty, with "nothing has chosen
+  its stack yet". It is in fact a developed TypeScript fork at v1.18.3 with 89 registered tools, a
+  README and a 546-test suite. 1.4 raised the same correction; it needs making at the source that
+  generates these briefs, not here.
 - The LICENSE file and the WYRE Technology attribution are untouched by anything proposed here.
 
 ---
@@ -460,4 +561,9 @@ description, and one test asserting it appears in the description of every `cw_*
    `src/tools/invoices.ts` (allow-list, `dryRun`, retry), `src/tools/annotations.ts` (the three
    constants), `src/cw-security.ts` (the `RULES` array), `src/__tests__/invoices.test.ts` (the
    mocking harness) and `src/__tests__/tool-annotations.test.ts` (the hard-coded name sets).
-3. The eight items in section 5 are decisions you are content to make before code is written.
+3. Nothing here contradicts `docs/connectwise-workflow-api-verification.md` (WP-1321). Every
+   endpoint, field name and required-field claim above is cited to it; this document asserts no
+   endpoint of its own.
+4. The nine items in section 5 are decisions you are content to make before code is written —
+   the ones that block coding are 5.1 (`dryRun` shape), 5.2 (`confirm`), 5.3 (inactive-by-default
+   for events, 1.4's TODO-1) and 4.2 (the security-role wording, 1.4's TODO-5).
